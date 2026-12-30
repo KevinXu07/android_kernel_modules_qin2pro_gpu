@@ -13,5 +13,7 @@ KERNEL_COMPONENTS := srvkm
 HWR_DEFAULT_ENABLED := 0
 
 include ../config/core.mk
--include ../common/lws.mk
+# Do not include ../common/lws.mk. It turns on SUPPORT_BUFFER_SYNC, which is
+# part of the build option word (0x810 instead of 0x10). The Android libraries
+# of the phone were built without it and PVRSRVConnectKM() refuses a mismatch.
 include ../common/3rdparty.mk
