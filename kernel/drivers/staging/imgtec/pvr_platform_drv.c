@@ -110,6 +110,20 @@ static int pvr_devices_register(void)
 #endif
 	};
 	unsigned int i;
+#if defined(SYS_RGX_OF_COMPATIBLE)
+	struct device_node *np;
+
+	/*
+	 * The GPU is in the device tree and was probed from there. A second,
+	 * artificial device would have no driver data and crash in shutdown
+	 * and suspend.
+	 */
+	np = of_find_compatible_node(NULL, NULL, SYS_RGX_OF_COMPATIBLE);
+	if (np) {
+		of_node_put(np);
+		return 0;
+	}
+#endif
 
 	BUG_ON(pvr_num_devices == 0 || pvr_num_devices > MAX_DEVICES);
 
@@ -137,7 +151,9 @@ static void pvr_devices_unregister(void)
 #if defined(MODULE) && !defined(PVR_LDM_PLATFORM_PRE_REGISTERED)
 	unsigned int i;
 
-	BUG_ON(!pvr_devices);
+	/* nothing was registered when the GPU came from the device tree */
+	if (!pvr_devices)
+		return;
 
 	for (i = 0; i < pvr_num_devices && pvr_devices[i]; i++)
 		platform_device_unregister(pvr_devices[i]);
