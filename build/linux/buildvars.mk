@@ -245,6 +245,9 @@ ifeq ($(kernel-cc-is-clang),true)
 TESTED_KBUILD_FLAGS := \
  $(call kernel-cc-option,-Wno-address-of-packed-member) \
  $(call kernel-cc-option,-Wno-unneeded-internal-declaration) \
+ $(call kernel-cc-option,-Wno-cast-function-type-mismatch) \
+ $(call kernel-cc-option,-Wno-format-security) \
+ $(call kernel-cc-option,-Wno-parentheses-equality) \
  $(call kernel-cc-optional-warning,-Wno-typedef-redefinition) \
  $(TESTED_KBUILD_FLAGS)
 endif
