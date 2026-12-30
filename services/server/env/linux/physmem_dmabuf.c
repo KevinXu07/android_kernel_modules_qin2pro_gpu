@@ -121,9 +121,16 @@ static void *PVRDmaBufOpsKMap(struct dma_buf *psDmaBuf, unsigned long uiPageNum)
 	return ERR_PTR(-ENOSYS);
 }
 
+static int PVRDmaBufOpsAttachCompat(struct dma_buf *psDmaBuf,
+                           struct device *psDev,
+                           struct dma_buf_attachment *psAttachment)
+{
+	return PVRDmaBufOpsAttach(psDmaBuf, psAttachment);
+}
+
 static const struct dma_buf_ops sPVRDmaBufOps =
 {
-	.attach        = PVRDmaBufOpsAttach,
+	.attach        = PVRDmaBufOpsAttachCompat,
 	.map_dma_buf   = PVRDmaBufOpsMap,
 	.unmap_dma_buf = PVRDmaBufOpsUnmap,
 	.release       = PVRDmaBufOpsRelease,

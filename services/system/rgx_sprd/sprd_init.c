@@ -71,7 +71,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 //#include "sprd_trace.h"
 
 #define SYS_RGX_ACTIVE_POWER_LATENCY_MS (15)
-#define PM_RUNTIME_DELAY_MS (50)
+#define PM_RUNTIME_DELAY_MS (5000)
 
 #define DTS_CLK_OFFSET          3
 #define FREQ_KHZ                1000
@@ -234,37 +234,62 @@ static void RgxFreqInit(struct device *dev)
 #endif
 
 	gpu_dvfs_ctx.clk_gpu_i = of_clk_get(dev->of_node, 0);
-	PVR_ASSERT(NULL != gpu_dvfs_ctx.clk_gpu_i);
+	if (IS_ERR_OR_NULL(gpu_dvfs_ctx.clk_gpu_i))
+		gpu_dvfs_ctx.clk_gpu_i = NULL;
 
 	gpu_dvfs_ctx.clk_gpu_core = of_clk_get(dev->of_node, 1);
-	PVR_ASSERT(NULL != gpu_dvfs_ctx.clk_gpu_core);
+	if (IS_ERR_OR_NULL(gpu_dvfs_ctx.clk_gpu_core))
+		gpu_dvfs_ctx.clk_gpu_core = NULL;
 
 	gpu_dvfs_ctx.clk_gpu_soc = of_clk_get(dev->of_node, 2);
-	PVR_ASSERT(NULL != gpu_dvfs_ctx.clk_gpu_soc);
+	if (IS_ERR_OR_NULL(gpu_dvfs_ctx.clk_gpu_soc))
+		gpu_dvfs_ctx.clk_gpu_soc = NULL;
 
 	clk_cnt = of_clk_get_parent_count(dev->of_node);
 	gpu_dvfs_ctx.gpu_clk_num = clk_cnt - DTS_CLK_OFFSET;
+	if (gpu_dvfs_ctx.gpu_clk_num < 0)
+		gpu_dvfs_ctx.gpu_clk_num = 0;
 
-	gpu_dvfs_ctx.gpu_clk_src = vmalloc(sizeof(struct clk*) * gpu_dvfs_ctx.gpu_clk_num);
-	PVR_ASSERT(NULL != gpu_dvfs_ctx.gpu_clk_src);
+	if (gpu_dvfs_ctx.gpu_clk_num > 0)
+	{
+		gpu_dvfs_ctx.gpu_clk_src = vmalloc(sizeof(struct clk*) * gpu_dvfs_ctx.gpu_clk_num);
+		PVR_ASSERT(NULL != gpu_dvfs_ctx.gpu_clk_src);
+		memset(gpu_dvfs_ctx.gpu_clk_src, 0, sizeof(struct clk*) * gpu_dvfs_ctx.gpu_clk_num);
+	}
+	else
+	{
+		gpu_dvfs_ctx.gpu_clk_src = NULL;
+	}
 
 	for (i = 0; i < gpu_dvfs_ctx.gpu_clk_num; i++)
 	{
 		gpu_dvfs_ctx.gpu_clk_src[i] = of_clk_get(dev->of_node, i+DTS_CLK_OFFSET);
-		PVR_ASSERT(NULL != gpu_dvfs_ctx.gpu_clk_src[i]);
+		if (IS_ERR_OR_NULL(gpu_dvfs_ctx.gpu_clk_src[i]))
+			gpu_dvfs_ctx.gpu_clk_src[i] = NULL;
 	}
 
 	gpu_dvfs_ctx.freq_list_len = of_property_count_elems_of_size(dev->of_node,"sprd,dvfs-lists",4*sizeof(u32));
-	gpu_dvfs_ctx.freq_list = vmalloc(sizeof(struct gpu_freq_info) * gpu_dvfs_ctx.freq_list_len);
-	PVR_ASSERT(NULL != gpu_dvfs_ctx.freq_list);
+	if (gpu_dvfs_ctx.freq_list_len <= 0)
+		gpu_dvfs_ctx.freq_list_len = 0;
+	if (gpu_dvfs_ctx.freq_list_len > 0)
+	{
+		gpu_dvfs_ctx.freq_list = vmalloc(sizeof(struct gpu_freq_info) * gpu_dvfs_ctx.freq_list_len);
+		PVR_ASSERT(NULL != gpu_dvfs_ctx.freq_list);
+	}
+	else
+	{
+		gpu_dvfs_ctx.freq_list = NULL;
+	}
 
 	for(i=0; i<gpu_dvfs_ctx.freq_list_len; i++)
 	{
 		int clk = 0;
 
 		of_property_read_u32_index(dev->of_node, "sprd,dvfs-lists", 4*i+2, &clk);
-		gpu_dvfs_ctx.freq_list[i].clk_src = gpu_dvfs_ctx.gpu_clk_src[clk-DTS_CLK_OFFSET];
-		PVR_ASSERT(NULL != gpu_dvfs_ctx.freq_list[i].clk_src);
+		if ((clk - DTS_CLK_OFFSET) >= 0 && (clk - DTS_CLK_OFFSET) < gpu_dvfs_ctx.gpu_clk_num)
+			gpu_dvfs_ctx.freq_list[i].clk_src = gpu_dvfs_ctx.gpu_clk_src[clk-DTS_CLK_OFFSET];
+		else
+			gpu_dvfs_ctx.freq_list[i].clk_src = NULL;
 		of_property_read_u32_index(dev->of_node, "sprd,dvfs-lists", 4*i,   &gpu_dvfs_ctx.freq_list[i].freq);
 		of_property_read_u32_index(dev->of_node, "sprd,dvfs-lists", 4*i+1, &gpu_dvfs_ctx.freq_list[i].volt);
 		of_property_read_u32_index(dev->of_node, "sprd,dvfs-lists", 4*i+3, &gpu_dvfs_ctx.freq_list[i].div);
@@ -274,12 +299,16 @@ static void RgxFreqInit(struct device *dev)
 	FillOppTable();
 #endif
 
+	i = 0;
 	of_property_read_u32(dev->of_node, "sprd,dvfs-default", &i);
-	gpu_dvfs_ctx.freq_default = &gpu_dvfs_ctx.freq_list[i];
+	if (gpu_dvfs_ctx.freq_list && i >= 0 && i < gpu_dvfs_ctx.freq_list_len)
+		gpu_dvfs_ctx.freq_default = &gpu_dvfs_ctx.freq_list[i];
+	else
+		gpu_dvfs_ctx.freq_default = NULL;
 	PVR_ASSERT(NULL !=gpu_dvfs_ctx.freq_default);
 
 	gpu_dvfs_ctx.freq_cur = gpu_dvfs_ctx.freq_default;
-	gpu_dvfs_ctx.cur_voltage = gpu_dvfs_ctx.freq_cur->volt;
+	gpu_dvfs_ctx.cur_voltage = gpu_dvfs_ctx.freq_cur ? gpu_dvfs_ctx.freq_cur->volt : 0;
 }
 
 static void RgxTimingInfoInit(RGX_TIMING_INFORMATION* psRGXTimingInfo)
@@ -412,22 +441,35 @@ static void RgxClockOn(void)
 	//enable all clocks
 	for(i=0;i<gpu_dvfs_ctx.gpu_clk_num;i++)
 	{
-		clk_prepare_enable(gpu_dvfs_ctx.gpu_clk_src[i]);
+		if (gpu_dvfs_ctx.gpu_clk_src[i])
+			clk_prepare_enable(gpu_dvfs_ctx.gpu_clk_src[i]);
 	}
-	clk_prepare_enable(gpu_dvfs_ctx.clk_gpu_i);
+	if (gpu_dvfs_ctx.clk_gpu_i)
+		clk_prepare_enable(gpu_dvfs_ctx.clk_gpu_i);
 
 	//enable gpu clock
-	clk_prepare_enable(gpu_dvfs_ctx.clk_gpu_core);
-	clk_prepare_enable(gpu_dvfs_ctx.clk_gpu_soc);
+	if (gpu_dvfs_ctx.clk_gpu_core)
+		clk_prepare_enable(gpu_dvfs_ctx.clk_gpu_core);
+	if (gpu_dvfs_ctx.clk_gpu_soc)
+		clk_prepare_enable(gpu_dvfs_ctx.clk_gpu_soc);
 	udelay(300);
 
 	//set gpu clock parent
-	clk_set_parent(gpu_dvfs_ctx.clk_gpu_core, gpu_dvfs_ctx.freq_default->clk_src);
-	clk_set_parent(gpu_dvfs_ctx.clk_gpu_soc, gpu_dvfs_ctx.freq_default->clk_src);
+	if (gpu_dvfs_ctx.freq_default && gpu_dvfs_ctx.freq_default->clk_src)
+	{
+		if (gpu_dvfs_ctx.clk_gpu_core)
+			clk_set_parent(gpu_dvfs_ctx.clk_gpu_core, gpu_dvfs_ctx.freq_default->clk_src);
+		if (gpu_dvfs_ctx.clk_gpu_soc)
+			clk_set_parent(gpu_dvfs_ctx.clk_gpu_soc, gpu_dvfs_ctx.freq_default->clk_src);
+	}
 
-	PVR_ASSERT(NULL != gpu_dvfs_ctx.freq_cur);
-	clk_set_parent(gpu_dvfs_ctx.clk_gpu_core, gpu_dvfs_ctx.freq_cur->clk_src);
-	clk_set_parent(gpu_dvfs_ctx.clk_gpu_soc, gpu_dvfs_ctx.freq_cur->clk_src);
+	if (gpu_dvfs_ctx.freq_cur && gpu_dvfs_ctx.freq_cur->clk_src)
+	{
+		if (gpu_dvfs_ctx.clk_gpu_core)
+			clk_set_parent(gpu_dvfs_ctx.clk_gpu_core, gpu_dvfs_ctx.freq_cur->clk_src);
+		if (gpu_dvfs_ctx.clk_gpu_soc)
+			clk_set_parent(gpu_dvfs_ctx.clk_gpu_soc, gpu_dvfs_ctx.freq_cur->clk_src);
+	}
 
 	gpu_dvfs_ctx.gpu_clock_on = 1;
 }
@@ -439,14 +481,18 @@ static void RgxClockOff(void)
 	gpu_dvfs_ctx.gpu_clock_on = 0;
 
 	//disable gpu clock
-	clk_disable_unprepare(gpu_dvfs_ctx.clk_gpu_core);
-	clk_disable_unprepare(gpu_dvfs_ctx.clk_gpu_soc);
-	clk_disable_unprepare(gpu_dvfs_ctx.clk_gpu_i);
+	if (gpu_dvfs_ctx.clk_gpu_core)
+		clk_disable_unprepare(gpu_dvfs_ctx.clk_gpu_core);
+	if (gpu_dvfs_ctx.clk_gpu_soc)
+		clk_disable_unprepare(gpu_dvfs_ctx.clk_gpu_soc);
+	if (gpu_dvfs_ctx.clk_gpu_i)
+		clk_disable_unprepare(gpu_dvfs_ctx.clk_gpu_i);
 
 	//disable all clocks
 	for(i=0;i<gpu_dvfs_ctx.gpu_clk_num;i++)
 	{
-		clk_disable_unprepare(gpu_dvfs_ctx.gpu_clk_src[i]);
+		if (gpu_dvfs_ctx.gpu_clk_src[i])
+			clk_disable_unprepare(gpu_dvfs_ctx.gpu_clk_src[i]);
 	}
 }
 
@@ -548,15 +594,23 @@ void RgxSprdDeInit(void)
 {
 	down(gpu_dvfs_ctx.sem);
 
-	//clock off
-	RgxClockOff();
+	if (gpu_dvfs_ctx.gpu_clock_on)
+	{
+		//clock off
+		RgxClockOff();
+	}
 
-	//power off
-	RgxPowerOff();
+	if (gpu_dvfs_ctx.gpu_power_on)
+	{
+		//power off
+		RgxPowerOff();
+	}
 
 	//free
 	vfree(gpu_dvfs_ctx.freq_list);
 	vfree(gpu_dvfs_ctx.gpu_clk_src);
+	gpu_dvfs_ctx.freq_list = NULL;
+	gpu_dvfs_ctx.gpu_clk_src = NULL;
 #if defined(SUPPORT_PDVFS)
 	vfree(gpu_dvfs_ctx.pasOPPTable);
 #endif
