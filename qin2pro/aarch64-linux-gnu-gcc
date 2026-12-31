@@ -1,0 +1,6 @@
+#!/bin/sh
+# The Imagination build system asks $(CROSS_COMPILE)gcc for its target and
+# knows only the GCC spelling. Everything else goes to the clang that builds
+# the kernel; clang must be in PATH.
+[ "$1" = -dumpmachine ] && { echo aarch64-linux-gnu; exit 0; }
+exec clang --target=aarch64-linux-gnu "$@"
